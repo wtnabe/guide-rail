@@ -18,7 +18,7 @@ describe GuideRail do
 
   describe ".from" do
     describe "with the same class_name on two creators" do
-      it "returns a value from each creator" do
+      describe "with matching creator definitions" do
         first_creator = creator(Schemas::NAME_REQUIRED) do
           class_name :SharedFromRegressionItem
           computed(:label) { |acc| acc.name }
@@ -28,10 +28,30 @@ describe GuideRail do
           computed(:label) { |acc| acc.name }
         end
 
-        first = first_creator.from(name: "Ada")
-        second = second_creator.from(name: "Taro")
+        it "returns a value from each creator" do
+          first = first_creator.from(name: "Ada")
+          second = second_creator.from(name: "Taro")
 
-        assert { second.instance_of?(first.class) && second.label == "Taro" }
+          assert { second.instance_of?(first.class) && second.label == "Taro" }
+        end
+      end
+
+      describe "with different creator definitions" do
+        first_creator = creator(Schemas::NAME_REQUIRED) do
+          class_name :SharedMemberItem
+          computed(:label) { |acc| acc.name }
+        end
+        second_creator = creator(Schemas::NAME_REQUIRED) do
+          class_name :SharedMemberItem
+          computed(:title) { |acc| acc.name }
+        end
+
+        it "keeps the first creator's members" do
+          first = first_creator.from(name: "Ada")
+          second = second_creator.from(name: "Taro")
+
+          assert { second.instance_of?(first.class) && second.members == [:name, :label] }
+        end
       end
     end
 
