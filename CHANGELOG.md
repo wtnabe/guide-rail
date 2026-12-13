@@ -1,3 +1,8 @@
+## [0.2.7] - 2026-12-13
+
+- Fix `from` raising `NoMethodError` when a creator reuses an existing `Data` class defined by another creator with the same `class_name`
+- README: add a technique for sharing definitions across creators (passing a shared `Proc` to `computed` or `yield_block`)
+
 ## [0.2.6] - 2026-11-23
 
 No change in the code from 0.2.5. Only README, CHANGELOG and the version differ in the package.
