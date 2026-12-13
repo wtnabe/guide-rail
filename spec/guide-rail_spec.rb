@@ -17,6 +17,23 @@ describe GuideRail do
   end
 
   describe ".from" do
+    describe "with the same class_name on two creators" do
+      it "raises NoMethodError on the second from call" do
+        first_creator = creator(Schemas::NAME_REQUIRED) do
+          class_name :SharedFromRegressionItem
+          computed(:label) { |acc| acc.name }
+        end
+        second_creator = creator(Schemas::NAME_REQUIRED) do
+          class_name :SharedFromRegressionItem
+          computed(:label) { |acc| acc.name }
+        end
+
+        first_creator.from(name: "Ada")
+
+        assert_raises(NoMethodError) { second_creator.from(name: "Taro") }
+      end
+    end
+
     describe "NAME_REQUIRED" do
       plain = creator(Schemas::NAME_REQUIRED)
       monadic = creator(Schemas::NAME_REQUIRED, monadic: true)
