@@ -242,6 +242,42 @@ name.full_name # => "Taro Yamada"
 name.full_name(order: :eastern) # => "Yamada Taro"
 ```
 
+#### Sharing definitions across creators
+
+With GuideRail 0.2.7 or later, creators with the same `class_name` and matching attributes share only the generated `Data` class itself. Each creator runs its own `schema` and `computed` blocks, while `yield_block` runs only when the `Data` class is first created—any later creator's `yield_block` is ignored. To share logic across creators, pass the same `Proc` to `computed` or `yield_block` (or share a helper module); for `yield_block`, passing the same `Proc` ensures the shared class gets the same methods regardless of which creator runs first.
+
+```ruby
+LabelMethods = proc do
+  def heading(prefix: "Name") = "#{prefix}: #{label}"
+end
+
+class FullNameLabelCreator
+  extend GuideRail
+
+  schema NameSchema
+  class_name :NameLabel
+
+  computed(:label) { |acc| "#{acc.first_name} #{acc.last_name}" }
+  yield_block(&LabelMethods)
+end
+
+class FamilyNameFirstLabelCreator
+  extend GuideRail
+
+  schema NameSchema
+  class_name :NameLabel
+
+  computed(:label) { |acc| "#{acc.last_name} #{acc.first_name}" }
+  yield_block(&LabelMethods)
+end
+
+first = FullNameLabelCreator.from(first_name: "Taro", last_name: "Yamada")
+second = FamilyNameFirstLabelCreator.from(first_name: "Taro", last_name: "Yamada")
+first.class == second.class # => true
+first.heading # => "Name: Taro Yamada"
+second.heading(prefix: "User") # => "User: Yamada Taro"
+```
+
 ### Monadic mode
 
 ```ruby
