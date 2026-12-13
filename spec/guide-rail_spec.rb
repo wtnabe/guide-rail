@@ -83,8 +83,13 @@ describe GuideRail do
           assert { data.is_a?(Data) && data.to_h == {name: "a"} }
         end
 
-        it "given invalid input, returns Dry::Schema::Result" do
-          assert { plain.from(missing).is_a?(Dry::Schema::Result) }
+        it "given invalid input, returns a validation failure with the creator and original result" do
+          failure = plain.from(missing)
+
+          assert { failure.instance_of?(GuideRail::ValidationFailure) }
+          assert { failure.stage == :validate_acceptance && failure.creator.equal?(plain) }
+          assert { failure.errors.to_h == {name: ["is missing"]} }
+          assert { failure.result.is_a?(Dry::Schema::Result) && failure.result.failure? }
         end
       end
 
@@ -194,8 +199,8 @@ describe GuideRail do
         assert { plain.from(age: 20, name: nil, location: {lat: 35.6, extra: 1}).location == {lat: 35.6} }
       end
 
-      it "given a value to coerce, returns Dry::Schema::Result ( no coercion )" do
-        assert { plain.from(age: "20", name: nil, location: {lat: 35.6}).is_a?(Dry::Schema::Result) }
+      it "given a value to coerce, returns a validation failure ( no coercion )" do
+        assert { plain.from(age: "20", name: nil, location: {lat: 35.6}).is_a?(GuideRail::ValidationFailure) }
       end
 
       describe "renderable" do
@@ -219,10 +224,10 @@ describe GuideRail do
       assert { plain.from_collection([{name: "a"}, {name: "b"}]).map(&:to_h) == [{name: "a"}, {name: "b"}] }
     end
 
-    it "only the failed element is Dry::Schema::Result" do
+    it "only the failed element is a validation failure" do
       results = plain.from_collection([{name: "a"}, {}, {name: "c"}])
 
-      assert { results.map { |r| r.is_a?(Dry::Schema::Result) } == [false, true, false] }
+      assert { results.map { |r| r.is_a?(GuideRail::ValidationFailure) } == [false, true, false] }
     end
 
     it "empty" do
@@ -382,7 +387,11 @@ describe GuideRail do
     end
 
     it "schema failure skips computed" do
-      assert { user_view.from({}).is_a?(Dry::Schema::Result) }
+      view = creator(Schemas::NAME_REQUIRED) do
+        computed(:label) { raise "computed ran on invalid input" }
+      end
+
+      assert { view.from({}).is_a?(GuideRail::ValidationFailure) }
     end
 
     describe "with monadic" do

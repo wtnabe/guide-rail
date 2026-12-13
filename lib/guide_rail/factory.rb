@@ -3,6 +3,10 @@
 class GuideRail::Factory
   include Dry::Monads[:result]
 
+  def initialize(creator)
+    @creator = creator
+  end
+
   #
   # @param [String|Symbol] klass
   #
@@ -66,7 +70,7 @@ class GuideRail::Factory
 
   #
   # @param [untyped] data
-  # @return [Data|Dry::Schema::Result|Dry::Monads::Result<Data|Dry::Schema::Result>]
+  # @return [Data|GuideRail::ValidationFailure|Dry::Monads::Result]
   #
   def from(data)
     raise ArgumentError, "from accepts a single input. Use from_collection for a collection" if data.respond_to?(:to_ary)
@@ -85,13 +89,13 @@ class GuideRail::Factory
 
       @_monadic ? Success(new_value) : new_value
     else
-      @_monadic ? result.to_monad : result
+      validation_failure(result, :validate_acceptance)
     end
   end
 
   #
   # @param [#to_ary] collection
-  # @return [Array<Data|Dry::Schema::Result|Dry::Monads::Result<Data|Dry::Schema::Result>>]
+  # @return [Array<Data|GuideRail::ValidationFailure|Dry::Monads::Result>]
   #
   def from_collection(collection)
     raise ArgumentError, "from_collection accepts a collection ( #to_ary ). Use from for a single input" unless collection.respond_to?(:to_ary)
@@ -186,5 +190,12 @@ class GuideRail::Factory
         [e.to_sym, ""]
       end
     }.flatten]
+  end
+
+  private
+
+  def validation_failure(result, stage)
+    failure = GuideRail::ValidationFailure.new(result, stage: stage, creator: @creator)
+    @_monadic ? Failure(failure) : failure
   end
 end

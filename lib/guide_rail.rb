@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "forwardable"
 require "dry/schema"
 require "dry/monads"
 require_relative "guide_rail/version"
@@ -12,8 +13,45 @@ Dry::Schema.load_extensions(:monads)
 # Others live in GuideRail::Factory, one instance per extending class.
 #
 module GuideRail
+  # Returned when the input schema rejects input. In monadic mode, this is
+  # the payload of Failure.
+  #
+  # `creator` is the class that extends GuideRail. `result` is the original
+  # Dry::Schema::Result, and `errors` delegates to it.
+  #
+  # `stage` is :validate_acceptance for input validation before computed attributes run.
+  class ValidationFailure
+    extend Forwardable
+
+    # @return [Dry::Schema::Result] the original schema result
+    attr_reader :result
+
+    # @return [Symbol] `:validate_acceptance` for input validation before
+    #   computed attributes run
+    attr_reader :stage
+
+    # @return [Class] the class that extends GuideRail and detected the failure
+    attr_reader :creator
+
+    # @!method errors(options = {})
+    #   Return the error messages from the original schema result.
+    #   @param options [Hash] options forwarded to `Dry::Schema::Result#errors`
+    #   @return [Dry::Schema::MessageSet]
+    def_delegator :result, :errors
+
+    # @param result [Dry::Schema::Result] the failed schema result
+    # @param stage [Symbol] the validation stage (see {#stage})
+    # @param creator [Class] the class that extends GuideRail
+    def initialize(result, stage:, creator:)
+      @result = result
+      @stage = stage
+      @creator = creator
+      freeze
+    end
+  end
+
   def self.extended(base)
-    base.instance_variable_set(:@_guide_rail_factory, Factory.new)
+    base.instance_variable_set(:@_guide_rail_factory, Factory.new(base))
   end
 
   #
@@ -79,7 +117,7 @@ module GuideRail
   # validate it with the schema and create a Data object.
   #
   # @param [untyped] data
-  # @return [Data|Dry::Schema::Result|Dry::Monads::Result<Data|Dry::Schema::Result>]
+  # @return [Data, GuideRail::ValidationFailure, Dry::Monads::Result]
   #
   def from(data)
     @_guide_rail_factory.from(data)
@@ -90,7 +128,7 @@ module GuideRail
   # the results in the same order. Each element succeeds or fails on its own.
   #
   # @param [#to_ary] collection
-  # @return [Array<Data|Dry::Schema::Result|Dry::Monads::Result<Data|Dry::Schema::Result>>]
+  # @return [Array<Data, GuideRail::ValidationFailure, Dry::Monads::Result>]
   #
   def from_collection(collection)
     @_guide_rail_factory.from_collection(collection)

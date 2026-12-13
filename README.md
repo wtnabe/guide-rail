@@ -42,6 +42,8 @@ $ bundle add guide-rail
 
 ### Most Simple
 
+These examples use GuideRail 0.3.0. Validation failures are shown in abbreviated form.
+
 ```ruby
 require "guide-rail"
 
@@ -56,9 +58,9 @@ class SimpleNonNullableCreator
   class_name :SimpleNonNullable
 end
 
-SimpleNonNullableCreator.from(name: nil) # => #<Dry::Schema::Result{name: nil} errors={name: ["must be a string"]} path=[]>
 SimpleNonNullableCreator.from(name: "John") # => #<data SimpleNonNullable name="John">
-SimpleNonNullableCreator.from({}) # => #<Dry::Schema::Result{} errors={name: ["is missing"]} path=[]>
+SimpleNonNullableCreator.from(name: nil)    # => #<GuideRail::ValidationFailure errors={name: ["must be a string"]}>
+SimpleNonNullableCreator.from({})           # => #<GuideRail::ValidationFailure errors={name: ["is missing"]}>
 ```
 
 Values of the generated Data object come from the schema result, so nested Hashes have only the keys in the schema. With `Dry::Schema.Params`, String keys are accepted and values are coerced:
@@ -98,7 +100,7 @@ end
 
 SimpleRenderableCreator.from(name: nil) # => #<data SimpleRenderable name="", nickname="">
 SimpleRenderableCreator.from(name: "John", nickname: "Jack") # => #<data SimpleRenderable name="John", nickname="Jack">
-SimpleRenderableCreator.from({}) # => #<Dry::Schema::Result{} errors={name: ["is missing"]} path=[]>
+SimpleRenderableCreator.from({}) # => #<GuideRail::ValidationFailure errors={name: ["is missing"]}>
 ```
 
 ### Computed attributes
@@ -207,7 +209,7 @@ With `renderable`, use 0.2.5 or later. When the computed returns `nil`, the defa
 
 ```ruby
 SimpleNonNullableCreator.from_collection([{name: "John"}, {}])
-# => [#<data SimpleNonNullable name="John">, #<Dry::Schema::Result{} errors={name: ["is missing"]} path=[]>]
+# => [#<data SimpleNonNullable name="John">, #<GuideRail::ValidationFailure errors={name: ["is missing"]}>]
 
 SimpleNonNullableCreator.from_collection([]) # => []
 ```
@@ -294,8 +296,8 @@ class SimpleNonNullableMonadicCreator
 end
 
 SimpleNonNullableMonadicCreator.from({}).either(
-  ->(e) { e.value! },
-  ->(e) { e.errors.to_h }
+  ->(data) { data },                  # Data
+  ->(failure) { failure.errors.to_h } # ValidationFailure
 )
 # => {name: ["is missing"]}
 ```

@@ -1,4 +1,13 @@
 module GuideRail
+  class ValidationFailure
+    type stage = :validate_acceptance
+
+    def initialize: (Dry::Schema::Result result, stage: stage, creator: Class) -> void
+    attr_reader result: Dry::Schema::Result
+    attr_reader stage: stage
+    attr_reader creator: Class
+    def errors: (?Hash[Symbol, untyped] options) -> Dry::Schema::MessageSet
+  end
   VERSION: String
   # See the writing guide of rbs: https://github.com/ruby/rbs#guides
 
@@ -9,6 +18,6 @@ module GuideRail
   def yield_block: () { () -> void } -> Proc
   def computed: (Symbol name) { (untyped acc) -> untyped } -> Proc
   def create_class!: () -> singleton(Data)
-  def from: (untyped data) -> (Data | Dry::Schema::Result | Dry::Monads::Result)
-  def from_collection: (_ToAry[untyped] collection) -> Array[Data | Dry::Schema::Result | Dry::Monads::Result]
+  def from: (untyped data) -> (Data | ValidationFailure | Dry::Monads::Result)
+  def from_collection: (_ToAry[untyped] collection) -> Array[Data | ValidationFailure | Dry::Monads::Result]
 end
