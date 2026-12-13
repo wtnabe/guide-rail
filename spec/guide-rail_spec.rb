@@ -18,7 +18,7 @@ describe GuideRail do
 
   describe ".from" do
     describe "with the same class_name on two creators" do
-      it "raises NoMethodError on the second from call" do
+      it "returns a value from each creator" do
         first_creator = creator(Schemas::NAME_REQUIRED) do
           class_name :SharedFromRegressionItem
           computed(:label) { |acc| acc.name }
@@ -28,9 +28,10 @@ describe GuideRail do
           computed(:label) { |acc| acc.name }
         end
 
-        first_creator.from(name: "Ada")
+        first = first_creator.from(name: "Ada")
+        second = second_creator.from(name: "Taro")
 
-        assert_raises(NoMethodError) { second_creator.from(name: "Taro") }
+        assert { second.instance_of?(first.class) && second.label == "Taro" }
       end
     end
 

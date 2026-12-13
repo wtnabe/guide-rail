@@ -52,13 +52,16 @@ class GuideRail::Factory
   # @return [Data]
   #
   def create_class!
-    Object.const_get @_class_name
-  rescue NameError
-    @_schema_attrs = @_schema.key_map.to_a.map { |k| k.name.to_sym }
-    @_acc_class = Data.define(*@_schema_attrs)
-    klass = Data.define(*all_member_names, &@_block)
-    Object.const_set(@_class_name, klass)
-    klass
+    @_schema_attrs ||= @_schema.key_map.to_a.map { |k| k.name.to_sym }
+    @_acc_class ||= Data.define(*@_schema_attrs)
+
+    begin
+      Object.const_get @_class_name
+    rescue NameError
+      klass = Data.define(*all_member_names, &@_block)
+      Object.const_set(@_class_name, klass)
+      klass
+    end
   end
 
   #
