@@ -4,6 +4,174 @@ require "spec_helper"
 require_relative "patterns"
 
 describe GuideRail do
+  describe ".output" do
+    describe "when selecting output members" do
+      it "returns only the selected values in the declared member order" do
+        place = creator(Schemas::NESTED_NULLABLE) do
+          output :label, :addr
+          computed(:label) { |p| "At #{p.addr}" }
+        end
+        item = place.from(addr: "Tokyo", location: nil)
+
+        assert { item.members == %i[label addr] && item.to_h == {label: "At Tokyo", addr: "Tokyo"} }
+      end
+
+      age_schema = Dry::Schema.Params do
+        required(:age).filled(:integer)
+      end
+
+      it "rejects an output member without a source when building the class" do
+        missing = creator(age_schema) { output :name }
+
+        assert_raises(ArgumentError) { missing.create_class! }
+      end
+
+      it "rejects a computed attribute not in the output when building the class" do
+        unused = creator(age_schema) do
+          output :age
+          computed(:label) { |p| p.age.to_s }
+        end
+
+        assert_raises(ArgumentError) { unused.create_class! }
+      end
+    end
+
+    describe "when declaring output" do
+      it "rejects mixing member names and an output schema" do
+        age_schema = Dry::Schema.define do
+          required(:age).filled(:integer)
+        end
+
+        assert_raises(ArgumentError) do
+          Class.new do
+            extend GuideRail
+
+            output :age, schema: age_schema
+          end
+        end
+      end
+
+      it "rejects duplicate members" do
+        assert_raises(ArgumentError) do
+          Class.new do
+            extend GuideRail
+
+            output :name, :name
+          end
+        end
+      end
+
+      it "rejects a second output declaration" do
+        assert_raises(ArgumentError) do
+          Class.new do
+            extend GuideRail
+
+            output :name
+            output :age
+          end
+        end
+      end
+    end
+
+    describe "when two creators share a class name" do
+      it "reuses the class when the declared outputs match despite different input schemas" do
+        person = creator(Schemas::NAME_REQUIRED) do
+          class_name :SharedPresenterItem
+          output :label
+          computed(:label) { |p| p.name }
+        end
+        account = creator(Schemas::AGE) do
+          class_name :SharedPresenterItem
+          output :label
+          computed(:label) { |p| p.age.to_s }
+        end
+
+        assert { account.create_class!.equal?(person.create_class!) }
+      end
+
+      it "rejects reuse when the output member order differs" do
+        ordered = creator(Schemas::NAME_REQUIRED) do
+          class_name :OrderedNameItem
+          output :name, :label
+          computed(:label) { |p| p.name }
+        end
+        reordered = creator(Schemas::NAME_REQUIRED) do
+          class_name :OrderedNameItem
+          output :label, :name
+          computed(:label) { |p| p.name }
+        end
+        ordered.create_class!
+
+        assert_raises(ArgumentError) { reordered.create_class! }
+      end
+    end
+
+    it "rejects a class name that refers to a non-Data constant" do
+      non_data = creator(Schemas::NAME_REQUIRED) do
+        class_name :String
+        output :name
+      end
+
+      assert_raises(ArgumentError) { non_data.create_class! }
+    end
+
+    describe "with output schema:" do
+      describe "with a computed output member" do
+        reported_age_schema = Dry::Schema.Params do
+          required(:reported_age).filled(:integer)
+        end
+        adult_age_schema = Dry::Schema.define do
+          required(:age).value(:integer, gteq?: 18)
+        end
+        view = creator(reported_age_schema) do
+          output schema: adult_age_schema
+          computed(:age) { |p| p.reported_age }
+        end
+
+        it "returns the computed age when it passes output validation" do
+          assert { view.from(reported_age: "20").age == 20 }
+        end
+
+        it "identifies which schema rejected each element in a collection" do
+          bad_output, bad_input = view.from_collection([{reported_age: "17"}, {}])
+
+          assert { [bad_output.stage, bad_input.stage] == [:validate_candidate, :validate_acceptance] }
+        end
+      end
+
+      describe "with renderable" do
+        required_nullable_name = Dry::Schema.define do
+          required(:name).maybe(:string)
+        end
+        optional_name = Dry::Schema.define do
+          optional(:name).filled(:string)
+        end
+
+        it "validates an empty string in place of nil" do
+          filled_name = Dry::Schema.define do
+            required(:name).filled(:string)
+          end
+          view = creator(required_nullable_name, renderable: true) { output schema: filled_name }
+
+          assert { view.from(name: nil).result.to_h == {name: ""} }
+        end
+
+        it "reports a key omitted from the input as missing when the output requires it" do
+          view = creator(optional_name, renderable: true) { output schema: required_nullable_name }
+          failure = view.from({})
+
+          assert { [failure.stage, failure.errors.to_h] == [:validate_candidate, {name: ["is missing"]}] }
+        end
+
+        it "returns nil for an absent optional output key" do
+          view = creator(optional_name, renderable: true) { output schema: optional_name }
+
+          assert { view.from({}).name.nil? }
+        end
+      end
+    end
+  end
+
   describe ".create_class!" do
     klass = creator(Schemas::NAME_REQUIRED).create_class!
 
@@ -285,7 +453,7 @@ describe GuideRail do
     it "only DSL, create_class!, from and from_collection" do
       assert {
         (Class.new { extend GuideRail }.public_methods - Class.new.public_methods).sort == [
-          :class_name, :computed, :create_class!, :from, :from_collection, :monadic, :renderable, :schema, :yield_block
+          :class_name, :computed, :create_class!, :from, :from_collection, :monadic, :output, :renderable, :schema, :yield_block
         ]
       }
     end

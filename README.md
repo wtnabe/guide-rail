@@ -203,6 +203,39 @@ PlaceView.from(addr: "Tokyo", location: {lat: "35.6812", lon: "139.7671"})
 
 With `renderable`, use 0.2.5 or later. When the computed returns `nil`, the default of the schema shape ( `{lat: "", lon: ""}` ) is set. Before 0.2.5, it was `""`.
 
+### Declaring the output
+
+By default, input schema keys and `computed` attributes become `Data` members.
+With GuideRail 0.3.0 or later, use `output` to choose which members to expose
+and in what order. For example, you can use `role` as input without exposing
+it to the presenter.
+
+```ruby
+class PersonItemCreator
+  extend GuideRail
+  class_name :PersonItem
+  schema UserSchema
+  output :display_name, :status
+  computed(:display_name) { |p| "#{p.first_name} #{p.last_name}" }
+end
+
+person = {first_name: "Jane", last_name: "Doe", role: "editor", status: "member"}
+PersonItemCreator.from(person) # => #<data PersonItem display_name="Jane Doe", status="member">
+```
+
+To also validate or coerce output values, define an output schema and use
+`output schema: PresenterSchema` instead of listing the members:
+
+```ruby
+PresenterSchema = Dry::Schema.define do
+  required(:display_name).filled(:string)
+  required(:status).filled(:string)
+end
+```
+
+Creators with different input schemas can declare the same ordered output
+members to [share a Data class](#sharing-definitions-across-creators).
+
 ### Collection input
 
 `from_collection` applies `from` to each element of a collection ( anything that responds to `to_ary`, e.g. Array ) and returns the results in the same order. Each element succeeds or fails on its own. With `monadic true` ( see [Monadic mode](#monadic-mode) ), each element is a `Dry::Monads::Result`.
