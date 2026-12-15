@@ -3,6 +3,10 @@
 class GuideRail::Factory
   include Dry::Monads[:result]
 
+  def initialize(creator)
+    @creator = creator
+  end
+
   #
   # @param [String|Symbol] klass
   #
@@ -15,6 +19,18 @@ class GuideRail::Factory
   #
   def schema(schema)
     @_schema = schema
+  end
+
+  def output(*members, schema: nil)
+    raise ArgumentError, "output already declared or class already created" if @_output_members || @_acc_class
+
+    if schema.is_a?(Dry::Schema::Processor) && members.empty?
+      @_output_schema = schema
+      members = schema.key_map.map { |key| key.name.to_sym }
+    elsif !schema.nil? || members.empty? || !members.all?(Symbol) || members.uniq != members
+      raise ArgumentError, "use output :member, ... or output schema: processor"
+    end
+    @_output_members = members.freeze
   end
 
   #
@@ -44,54 +60,77 @@ class GuideRail::Factory
   #
   def computed(name, &block)
     raise ArgumentError, "computed :#{name} requires a block" unless block
+    raise ArgumentError, "computed not in output: #{name}" if @_output_class && !@_output_members.include?(name.to_sym)
 
     (@_computeds ||= {})[name.to_sym] = block
   end
 
   #
+  # Prepare the input readers for this creator even when a different creator
+  # already registered the output class. A reused class is not modified.
   # @return [Data]
   #
   def create_class!
+    return @_output_class if @_output_class
+
     @_schema_attrs ||= @_schema.key_map.to_a.map { |k| k.name.to_sym }
     @_acc_class ||= Data.define(*@_schema_attrs)
-
-    begin
-      Object.const_get @_class_name
-    rescue NameError
-      klass = Data.define(*all_member_names, &@_block)
-      Object.const_set(@_class_name, klass)
-      klass
+    if @_output_members
+      computed_names = (@_computeds || {}).keys
+      missing = @_output_members - @_schema_attrs - computed_names
+      unused = computed_names - @_output_members
+      raise ArgumentError, "no source for output: #{missing.join(", ")}" unless missing.empty?
+      raise ArgumentError, "computed not in output: #{unused.join(", ")}" unless unused.empty?
     end
+    members = all_member_names
+    klass = if Object.const_defined?(@_class_name)
+      existing = Object.const_get(@_class_name)
+      if @_output_members && !(existing.is_a?(Class) && existing < Data && existing.members == members)
+        raise ArgumentError, "#{@_class_name} must be a Data class with members #{members.inspect} in order"
+      end
+      existing
+    else
+      Object.const_set(@_class_name, Data.define(*members, &@_block))
+    end
+    @_output_class = klass if @_output_members
+    klass
   end
 
   #
   # @param [untyped] data
-  # @return [Data|Dry::Schema::Result|Dry::Monads::Result<Data|Dry::Schema::Result>]
+  # @return [Data|GuideRail::ValidationFailure|Dry::Monads::Result]
   #
   def from(data)
     raise ArgumentError, "from accepts a single input. Use from_collection for a collection" if data.respond_to?(:to_ary)
 
     acceptance = accept(data)
-    create_class!
+    klass = create_class!
     result = @_schema.call(acceptance)
-    Object.const_get @_class_name
+    return validation_failure(result, :validate_acceptance) unless result.success?
 
-    if result.success?
-      values = schema_values(result)
-      values.merge!(compute(values))
-      values = to_renderable(values, computed_shallow_renderable_default.merge(renderable_default)) if @_renderable
-
-      new_value = Object.const_get(@_class_name).new(*values.values_at(*all_member_names).map(&:freeze))
-
-      @_monadic ? Success(new_value) : new_value
+    inputs = schema_values(result)
+    computed = compute(inputs)
+    if @_output_schema
+      # Do not convert an absent input key to a present nil before validation.
+      values = result.to_h.merge(computed).slice(*@_output_members)
+      if @_renderable
+        defaults = renderable_default(@_output_schema.key_map.dump).slice(*values.keys)
+        values = to_renderable(values, defaults)
+      end
+      checked = @_output_schema.call(values)
+      return validation_failure(checked, :validate_candidate) unless checked.success?
+      values = checked.to_h
     else
-      @_monadic ? result.to_monad : result
+      values = inputs.merge(computed)
+      values = to_renderable(values, computed_shallow_renderable_default.merge(renderable_default)) if @_renderable
     end
+    new_value = klass.new(*values.values_at(*all_member_names).map(&:freeze))
+    @_monadic ? Success(new_value) : new_value
   end
 
   #
   # @param [#to_ary] collection
-  # @return [Array<Data|Dry::Schema::Result|Dry::Monads::Result<Data|Dry::Schema::Result>>]
+  # @return [Array<Data|GuideRail::ValidationFailure|Dry::Monads::Result>]
   #
   def from_collection(collection)
     raise ArgumentError, "from_collection accepts a collection ( #to_ary ). Use from for a single input" unless collection.respond_to?(:to_ary)
@@ -103,7 +142,7 @@ class GuideRail::Factory
   # @return [Array<Symbol>]
   #
   def all_member_names
-    (@_schema_attrs + (@_computeds || {}).keys).uniq
+    @_output_members || (@_schema_attrs + (@_computeds || {}).keys).uniq
   end
 
   #
@@ -186,5 +225,12 @@ class GuideRail::Factory
         [e.to_sym, ""]
       end
     }.flatten]
+  end
+
+  private
+
+  def validation_failure(result, stage)
+    failure = GuideRail::ValidationFailure.new(result, stage: stage, creator: @creator)
+    @_monadic ? Failure(failure) : failure
   end
 end

@@ -1,3 +1,10 @@
+## [0.3.0] - 2026-12-16
+
+- Add `output :member, ...` to declare the generated `Data` members and their order independently of the input schema.
+- Add `output schema: OutputSchema` to validate and coerce projected values after `renderable`.
+- With explicit `output`, reusing a named Data class requires matching members in the same order.
+- **Breaking**: input validation failures return `GuideRail::ValidationFailure` even without `output`. Output validation uses the same type. In monadic mode it is the payload of `Failure`. `.errors` works as before; use `.result` for APIs specific to `Dry::Schema::Result`, and `.stage` and `.creator` to locate the failure.
+
 ## [0.2.7] - 2026-12-13
 
 - Fix `from` raising `NoMethodError` when a creator reuses an existing `Data` class defined by another creator with the same `class_name`

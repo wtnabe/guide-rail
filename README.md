@@ -42,6 +42,8 @@ $ bundle add guide-rail
 
 ### Most Simple
 
+These examples use GuideRail 0.3.0. Validation failures are shown in abbreviated form.
+
 ```ruby
 require "guide-rail"
 
@@ -56,9 +58,9 @@ class SimpleNonNullableCreator
   class_name :SimpleNonNullable
 end
 
-SimpleNonNullableCreator.from(name: nil) # => #<Dry::Schema::Result{name: nil} errors={name: ["must be a string"]} path=[]>
 SimpleNonNullableCreator.from(name: "John") # => #<data SimpleNonNullable name="John">
-SimpleNonNullableCreator.from({}) # => #<Dry::Schema::Result{} errors={name: ["is missing"]} path=[]>
+SimpleNonNullableCreator.from(name: nil)    # => #<GuideRail::ValidationFailure errors={name: ["must be a string"]}>
+SimpleNonNullableCreator.from({})           # => #<GuideRail::ValidationFailure errors={name: ["is missing"]}>
 ```
 
 Values of the generated Data object come from the schema result, so nested Hashes have only the keys in the schema. With `Dry::Schema.Params`, String keys are accepted and values are coerced:
@@ -98,7 +100,7 @@ end
 
 SimpleRenderableCreator.from(name: nil) # => #<data SimpleRenderable name="", nickname="">
 SimpleRenderableCreator.from(name: "John", nickname: "Jack") # => #<data SimpleRenderable name="John", nickname="Jack">
-SimpleRenderableCreator.from({}) # => #<Dry::Schema::Result{} errors={name: ["is missing"]} path=[]>
+SimpleRenderableCreator.from({}) # => #<GuideRail::ValidationFailure errors={name: ["is missing"]}>
 ```
 
 ### Computed attributes
@@ -201,13 +203,46 @@ PlaceView.from(addr: "Tokyo", location: {lat: "35.6812", lon: "139.7671"})
 
 With `renderable`, use 0.2.5 or later. When the computed returns `nil`, the default of the schema shape ( `{lat: "", lon: ""}` ) is set. Before 0.2.5, it was `""`.
 
+### Declaring the output
+
+By default, input schema keys and `computed` attributes become `Data` members.
+With GuideRail 0.3.0 or later, use `output` to choose which members to expose
+and in what order. For example, you can use `role` as input without exposing
+it to the presenter.
+
+```ruby
+class PersonItemCreator
+  extend GuideRail
+  class_name :PersonItem
+  schema UserSchema
+  output :display_name, :status
+  computed(:display_name) { |p| "#{p.first_name} #{p.last_name}" }
+end
+
+person = {first_name: "Jane", last_name: "Doe", role: "editor", status: "member"}
+PersonItemCreator.from(person) # => #<data PersonItem display_name="Jane Doe", status="member">
+```
+
+To also validate or coerce output values, define an output schema and use
+`output schema: PresenterSchema` instead of listing the members:
+
+```ruby
+PresenterSchema = Dry::Schema.define do
+  required(:display_name).filled(:string)
+  required(:status).filled(:string)
+end
+```
+
+Creators with different input schemas can declare the same ordered output
+members to [share a Data class](#sharing-definitions-across-creators).
+
 ### Collection input
 
 `from_collection` applies `from` to each element of a collection ( anything that responds to `to_ary`, e.g. Array ) and returns the results in the same order. Each element succeeds or fails on its own. With `monadic true` ( see [Monadic mode](#monadic-mode) ), each element is a `Dry::Monads::Result`.
 
 ```ruby
 SimpleNonNullableCreator.from_collection([{name: "John"}, {}])
-# => [#<data SimpleNonNullable name="John">, #<Dry::Schema::Result{} errors={name: ["is missing"]} path=[]>]
+# => [#<data SimpleNonNullable name="John">, #<GuideRail::ValidationFailure errors={name: ["is missing"]}>]
 
 SimpleNonNullableCreator.from_collection([]) # => []
 ```
@@ -294,8 +329,8 @@ class SimpleNonNullableMonadicCreator
 end
 
 SimpleNonNullableMonadicCreator.from({}).either(
-  ->(e) { e.value! },
-  ->(e) { e.errors.to_h }
+  ->(data) { data },                  # Data
+  ->(failure) { failure.errors.to_h } # ValidationFailure
 )
 # => {name: ["is missing"]}
 ```
